@@ -1,8 +1,42 @@
+import importlib.util
 import os
+import site
 import sys
 
-# Ensure backend directory is in python search path
+
+def _ensure_project_venv(root_dir: str) -> None:
+    """Attach the project .venv site-packages when invoked from a compatible system Python."""
+    if sys.prefix != sys.base_prefix:
+        return
+    if importlib.util.find_spec("flask") and importlib.util.find_spec("jwt"):
+        return
+
+    venv_dir = os.path.join(root_dir, ".venv")
+    pyvenv_cfg = os.path.join(venv_dir, "pyvenv.cfg")
+    expected_minor = [str(sys.version_info.major), str(sys.version_info.minor)]
+    if os.path.isfile(pyvenv_cfg):
+        with open(pyvenv_cfg, "r", encoding="utf-8", errors="ignore") as cfg:
+            for line in cfg:
+                key, sep, ver = line.partition("=")
+                if sep and key.strip() in {"version", "version_info"}:
+                    if ver.strip() and ver.strip().split(".")[:2] != expected_minor:
+                        return
+                    break
+
+    minor_str = ".".join(expected_minor)
+    candidates = [
+        os.path.join(venv_dir, "Lib", "site-packages"),
+        os.path.join(venv_dir, "lib", f"python{minor_str}", "site-packages"),
+    ]
+    for site_dir in candidates:
+        if os.path.isdir(site_dir) and site_dir not in sys.path:
+            site.addsitedir(site_dir)
+            break
+
+
+# Ensure backend directory and project dependencies are on python search path
 current_dir = os.path.abspath(os.path.dirname(__file__))
+_ensure_project_venv(current_dir)
 backend_dir = os.path.join(current_dir, "backend")
 sys.path.insert(0, backend_dir)
 
